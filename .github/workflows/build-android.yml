@@ -25,9 +25,9 @@ jobs:
         with: {gradle-version: '9.4.1'}
       - run: sh android/test-core.sh
       - run: gradle -p android :app:assembleDebug
-      - run: cp android/app/build/outputs/apk/debug/app-debug.apk DreBrowser-v1.0-rc4-arm64-debug.apk
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk DreBrowser-v1.0-rc5-arm64-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: DreBrowser-Android-APK
-          path: DreBrowser-v1.0-rc4-arm64-debug.apk
+          path: DreBrowser-v1.0-rc5-arm64-debug.apk
           if-no-files-found: error
