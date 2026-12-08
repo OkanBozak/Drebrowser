@@ -60,7 +60,7 @@ final class ExtensionManager {
                     installing=true;
                     try{controller.install(pkg.toURI().toString()).accept(
                         value->{pkg.delete();busy=false;installing=false;message("Eklenti yüklendi");},
-                        error->{pkg.delete();busy=false;installing=false;message("Kurulum reddedildi: imza veya uyumluluk kontrolü başarısız.");});}
+                        error->{pkg.delete();busy=false;installing=false;message("Kurulum başarısız: "+error.getClass().getSimpleName()+". İmzalı ve uyumlu Firefox XPI paketi kullanın.");});}
                     catch(Exception error){pkg.delete();busy=false;installing=false;message("Eklenti yüklenemedi");}
                 });
             }catch(Exception error){if(file!=null)file.delete();activity.runOnUiThread(()->{busy=false;installing=false;message("Geçersiz ZIP/XPI: "+error.getMessage());});}
@@ -71,7 +71,8 @@ final class ExtensionManager {
         d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String url;try{url=ExtensionPolicy.signedDownload(input.getText().toString());}catch(IllegalArgumentException e){input.setError(e.getMessage());return;}d.dismiss();busy=true;installing=true;watch(controller.install(url),"Eklenti yüklendi");}));d.show();
     }
     private void list(){busy=true;controller.list().accept(items->{busy=false;if(!alive())return;showList(items);},error->{busy=false;message("Eklentiler okunamadı");});}
-    private void showList(List<WebExtension> items){if(items==null||items.isEmpty()){message("Yüklü eklenti yok");return;}
+    private void showList(List<WebExtension> items){if(items!=null){items=new java.util.ArrayList<>(items);items.removeIf(e->"proxy@drebrowser.local".equals(e.id));}showUserList(items);}
+    private void showUserList(List<WebExtension> items){if(items==null||items.isEmpty()){message("Yüklü eklenti yok");return;}
         String[] labels=new String[items.size()];for(int i=0;i<labels.length;i++){WebExtension e=items.get(i);labels[i]=name(e)+(e.metaData==null?"":" · "+e.metaData.version+(e.metaData.enabled?" · Açık":" · Kapalı"));}
         new AlertDialog.Builder(activity).setTitle("Yüklü eklentiler").setItems(labels,(d,i)->details(items.get(i))).setNegativeButton("Kapat",null).show();
     }
