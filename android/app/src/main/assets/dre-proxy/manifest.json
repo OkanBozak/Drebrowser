@@ -1,0 +1,23 @@
+{
+  "manifest_version": 2,
+  "name": "DreBrowser Manual Proxy",
+  "version": "1.0",
+  "description": "User-selected proxy configuration",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "proxy@drebrowser.local",
+      "strict_min_version": "91.1"
+    }
+  },
+  "permissions": [
+    "proxy",
+    "<all_urls>",
+    "nativeMessaging",
+    "geckoViewAddons"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  }
+}

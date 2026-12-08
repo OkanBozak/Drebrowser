@@ -15,6 +15,7 @@ import org.json.*;
 public class MainActivity extends Activity {
     private static GeckoRuntime runtime;
     private ExtensionManager extensionManager;
+    private ProxyManager proxyManager;
     private final ArrayList<Tab> tabs = new ArrayList<>();
     private Tab active;
     private GeckoView view;
@@ -38,6 +39,7 @@ public class MainActivity extends Activity {
         super.onCreate(state); prefs=getSharedPreferences("dre",MODE_PRIVATE);
         if(runtime==null) runtime=GeckoRuntime.create(getApplicationContext());
         extensionManager=new ExtensionManager(this,runtime.getWebExtensionController());
+        proxyManager=new ProxyManager(this,runtime.getWebExtensionController(),()->{if(!destroying){publicIp=null;updateInfo();}});
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(bg);
         if(android.os.Build.VERSION.SDK_INT>=35) root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets x=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(x.left,x.top,x.right,x.bottom);return i;});
         toolbar=new LinearLayout(this);toolbar.setOrientation(LinearLayout.VERTICAL);root.addView(toolbar);
@@ -88,7 +90,7 @@ public class MainActivity extends Activity {
     }
     private void updateInfo(){
         if(info==null)return;
-        info.setText((publicIp==null?"IP kontrolü":("Ağ IP: "+publicIp))+"  ·  Proxy motoru etkin değil");
+        info.setText((publicIp==null?"IP kontrolü":("Ağ IP: "+publicIp))+"  ·  "+(proxyManager==null?"Normal ağ":proxyManager.status()));
         if(tabsButton!=null){tabsButton.setText(String.valueOf(tabs.size()));tabsButton.setContentDescription("Sekmeler: "+tabs.size());}
     }
     private void restoreTabs(Bundle state){
@@ -181,14 +183,19 @@ public class MainActivity extends Activity {
             case 3:checkIp();break;case 4:settings();break;case 5:extensionManager.menu();break;
             case 6:if(active!=null&&web(active.url)){record("bookmarks",active.url);toast("Yer imi eklendi");}break;
             case 7:showEntries("bookmarks","Yer imleri");break;case 8:showEntries("history","Geçmiş");break;case 9:setFullscreen(true);break;
-            case 10:new AlertDialog.Builder(this).setTitle("DreBrowser v1.0-rc2").setMessage("Deneysel tarayıcı. Otomatik IP ataması, ücretsiz IP havuzları ve sızıntı koruması bu sürümde etkin değildir.").setPositiveButton("Tamam",null).show();break;
+            case 10:new AlertDialog.Builder(this).setTitle("DreBrowser v1.0-rc3").setMessage("Deneysel tarayıcı. Manuel proxy ve imzalı ZIP/XPI desteği. Otomatik IP ataması, ücretsiz IP havuzları ve sızıntı koruması henüz yok.").setPositiveButton("Tamam",null).show();break;
         }}).show();
     }
     private void settings(){
-        new AlertDialog.Builder(this).setTitle("Bağlantı ayarları").setMessage("Tarayıcı mevcut Android ağını kullanır. Uygulamaya özel IP değiştirme motoru henüz uygulanmadı. İsterseniz güvendiğiniz bir VPN bağlantısını Android ayarlarından yönetebilirsiniz.")
-          .setPositiveButton("Android VPN ayarları",(d,n)->openVpnSettings()).setNeutralButton("IP kontrolü",(d,n)->checkIp()).setNegativeButton("Kapat",null).show();
+        new AlertDialog.Builder(this).setTitle("Bağlantı ayarları").setItems(new String[]{"Manuel HTTP / SOCKS5 proxy","Android VPN ayarları","Genel ağ IP kontrolü","Tarayıcı çıkış IP kontrolü"},(d,i)->{
+            if(i==0)proxyManager.menu();else if(i==1)openVpnSettings();else if(i==2)checkIp();else newTab("https://api64.ipify.org/?format=json");
+        }).setNegativeButton("Kapat",null).show();
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==ExtensionManager.PICK_EXTENSION&&result==RESULT_OK&&data!=null&&extensionManager!=null)extensionManager.selectedFile(data.getData());
     }
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
     @Override public void onBackPressed(){if(pageFullScreen&&active!=null){active.session.exitFullScreen();pageFullScreen=false;updateChrome();}else if(fullScreen)setFullscreen(false);else if(scrollCollapsed){scrollCollapsed=false;updateChrome();}else if(active!=null&&active.back)active.session.goBack();else super.onBackPressed();}
-    @Override protected void onDestroy(){destroying=true;network.shutdownNow();if(extensionManager!=null)extensionManager.close();if(view!=null&&active!=null)view.releaseSession();active=null;ArrayList<Tab> closing=new ArrayList<>(tabs);tabs.clear();for(Tab t:closing)if(t.session.isOpen())t.session.close();super.onDestroy();}
+    @Override protected void onDestroy(){destroying=true;network.shutdownNow();if(proxyManager!=null)proxyManager.close();if(extensionManager!=null)extensionManager.close();if(view!=null&&active!=null)view.releaseSession();active=null;ArrayList<Tab> closing=new ArrayList<>(tabs);tabs.clear();for(Tab t:closing)if(t.session.isOpen())t.session.close();super.onDestroy();}
 }

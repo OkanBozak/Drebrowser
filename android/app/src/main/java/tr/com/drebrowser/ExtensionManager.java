@@ -12,6 +12,8 @@ final class ExtensionManager {
     private final Activity activity;
     private final WebExtensionController controller;
     private boolean closed, busy, installing;
+    static final int PICK_EXTENSION=712;
+    private final java.util.concurrent.ExecutorService io=java.util.concurrent.Executors.newSingleThreadExecutor();
     private AlertDialog permissionDialog;
     ExtensionManager(Activity activity,WebExtensionController controller){
         this.activity=activity;this.controller=controller;
@@ -37,9 +39,32 @@ final class ExtensionManager {
     private boolean alive(){return !closed&&!activity.isFinishing()&&!activity.isDestroyed();}
     private void message(String text){if(alive())Toast.makeText(activity,text,Toast.LENGTH_LONG).show();}
     private static String name(WebExtension e){return e.metaData!=null&&e.metaData.name!=null?e.metaData.name:e.id;}
-    void close(){closed=true;if(permissionDialog!=null)permissionDialog.dismiss();}
+    void close(){closed=true;io.shutdownNow();if(permissionDialog!=null)permissionDialog.dismiss();}
     void menu(){if(!alive())return;if(busy){message("İşlem devam ediyor");return;}
-        new AlertDialog.Builder(activity).setTitle("Eklentiler (deneysel)").setItems(new String[]{"Yüklü eklentiler","Mozilla XPI bağlantısından yükle"},(d,i)->{if(i==0)list();else askUrl();}).setNegativeButton("Kapat",null).show();
+        new AlertDialog.Builder(activity).setTitle("Eklentiler (deneysel)").setItems(new String[]{"Yüklü eklentiler","Mozilla XPI bağlantısından yükle","ZIP / XPI dosyasından yükle"},(d,i)->{if(i==0)list();else if(i==1)askUrl();else pickFile();}).setNegativeButton("Kapat",null).show();
+    }
+    private void pickFile(){
+        android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);intent.setType("*/*");
+        try{activity.startActivityForResult(intent,PICK_EXTENSION);}catch(Exception e){message("Dosya seçici açılamadı");}
+    }
+    void selectedFile(android.net.Uri uri){
+        if(uri==null||busy||!alive())return;busy=true;
+        io.execute(()->{
+            java.io.File file=null;
+            try{
+                file=ExtensionArchive.prepare(activity.getContentResolver(),uri,activity.getCacheDir());
+                final java.io.File pkg=file;
+                activity.runOnUiThread(()->{
+                    if(!alive()){pkg.delete();return;}
+                    installing=true;
+                    try{controller.install(pkg.toURI().toString()).accept(
+                        value->{pkg.delete();busy=false;installing=false;message("Eklenti yüklendi");},
+                        error->{pkg.delete();busy=false;installing=false;message("Kurulum reddedildi: imza veya uyumluluk kontrolü başarısız.");});}
+                    catch(Exception error){pkg.delete();busy=false;installing=false;message("Eklenti yüklenemedi");}
+                });
+            }catch(Exception error){if(file!=null)file.delete();activity.runOnUiThread(()->{busy=false;installing=false;message("Geçersiz ZIP/XPI: "+error.getMessage());});}
+        });
     }
     private void askUrl(){EditText input=new EditText(activity);input.setSingleLine(true);input.setHint("https://addons.mozilla.org/firefox/downloads/file/…");
         AlertDialog d=new AlertDialog.Builder(activity).setTitle("İmzalı XPI yükle").setMessage("Mozilla Add-ons doğrudan XPI indirme adresini yapıştırın. İmza ve manifest GeckoView tarafından kontrol edilir.").setView(input).setPositiveButton("Yükle",null).setNegativeButton("İptal",null).create();

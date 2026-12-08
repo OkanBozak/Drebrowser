@@ -1,5 +1,3 @@
-# DreBrowser v1.0-rc1
+# DreBrowser Android v1.0-rc3
 
-Android (GeckoView) development prototype. APK build is experimental. Android IP switching, automatic free proxy pools, IP reuse enforcement and network leak protection are not implemented. No production or device testing has been completed.
-
-The Android build artifact, if successfully compiled, is available in GitHub Actions. This first upload contains Android sources only.
+Experimental Android GeckoView browser. Adds explicit user-provided HTTP CONNECT / SOCKS5 proxy configuration for the browser and installation of signed XPI packages from local XPI files or ZIP archives. No automatic IP rotation, proxy pool harvesting, per-tab distinct IPs, IP reuse enforcement or verified leak protection. Local add-ons must pass Mozilla signature and compatibility checks. APK and real device tests remain separate.
