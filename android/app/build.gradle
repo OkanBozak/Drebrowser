@@ -1,0 +1,8 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'tr.com.drebrowser'
+ compileSdk 35
+ defaultConfig { applicationId 'tr.com.drebrowser'; minSdk 26; targetSdk 35; versionCode 10; versionName '1.0.0-rc1' }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation 'org.mozilla.geckoview:geckoview:161.0.20261130185826' }
