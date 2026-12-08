@@ -183,12 +183,12 @@ public class MainActivity extends Activity {
             case 3:checkIp();break;case 4:settings();break;case 5:extensionManager.menu();break;
             case 6:if(active!=null&&web(active.url)){record("bookmarks",active.url);toast("Yer imi eklendi");}break;
             case 7:showEntries("bookmarks","Yer imleri");break;case 8:showEntries("history","Geçmiş");break;case 9:setFullscreen(true);break;
-            case 10:new AlertDialog.Builder(this).setTitle("DreBrowser v1.0-rc4").setMessage("Deneysel tarayıcı. Kayıtlı manuel proxy bağlantıları ve imzalı ZIP/XPI desteği. Otomatik IP ataması, ücretsiz IP havuzları ve sızıntı koruması henüz yok.").setPositiveButton("Tamam",null).show();break;
+            case 10:new AlertDialog.Builder(this).setTitle("DreBrowser v1.0-rc5").setMessage("Deneysel tarayıcı. Kayıtlı manuel proxy bağlantıları, tarayıcı IP ölçümü, IP geçmişi ve imzalı ZIP/XPI desteği. Otomatik IP ataması, ücretsiz IP havuzları ve sızıntı koruması henüz yok.").setPositiveButton("Tamam",null).show();break;
         }}).show();
     }
     private void settings(){
         new AlertDialog.Builder(this).setTitle("Bağlantı ayarları").setItems(new String[]{"Manuel HTTP / SOCKS5 proxy","Android VPN ayarları","Genel ağ IP kontrolü","Tarayıcı çıkış IP kontrolü"},(d,i)->{
-            if(i==0)proxyManager.menu();else if(i==1)openVpnSettings();else if(i==2)checkIp();else newTab("https://api64.ipify.org/?format=json");
+            if(i==0)proxyManager.menu();else if(i==1)openVpnSettings();else if(i==2)checkIp();else proxyManager.requestMeasurement();
         }).setNegativeButton("Kapat",null).show();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
