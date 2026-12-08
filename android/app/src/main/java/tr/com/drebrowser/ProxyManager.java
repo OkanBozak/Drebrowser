@@ -13,7 +13,10 @@ final class ProxyManager {
     private WebExtension extension;
     private WebExtension.Port port;
     private boolean ready,closed,applied,pending;
-    private String lastError="";
+    private String lastError="", measuredIp="";
+    private boolean measuring;
+    private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private long measurementId=0;
     private JSONObject configuration=new JSONObject();
     private long revision=0;
     ProxyManager(Activity activity,WebExtensionController controller,Runnable changed){
@@ -30,24 +33,56 @@ final class ProxyManager {
                             if(closed||source!=port||!(message instanceof JSONObject))return;
                             JSONObject m=(JSONObject)message;
                             if("ready".equals(m.optString("type"))){ready=true;send();}
+                            else if("measurement".equals(m.optString("type"))&&measuring&&m.optLong("revision",-1)==measurementId){receiveMeasurement(m);}
                             else if("ack".equals(m.optString("type"))&&m.optLong("revision",-1)==revision){pending=false;applied=m.optBoolean("active");lastError=m.optString("error","");changed.run();}
                         }
-                        @Override public void onDisconnect(WebExtension.Port source){if(source==port){port=null;ready=false;applied=false;pending=false;lastError="Bağlantı bileşeni kesildi";changed.run();}}
+                        @Override public void onDisconnect(WebExtension.Port source){if(source==port){port=null;ready=false;applied=false;pending=false;measuring=false;measuredIp="";lastError="Bağlantı bileşeni kesildi";changed.run();}}
                     });
                     changed.run();
                 }
             },"dre_proxy");
         },error->{if(!closed){ready=false;changed.run();}});
     }
-    String status(){return !lastError.isEmpty()?lastError:pending?"Proxy ayarı bekleniyor":applied?"Proxy seçildi (doğrulanmadı)":ready?"Normal ağ":"Proxy hazır değil";}
+    String status(){return !lastError.isEmpty()?lastError:pending?"Proxy ayarı bekleniyor":measuring?"Tarayıcı IP ölçülüyor":applied?(measuredIp.isEmpty()?"Proxy seçildi (doğrulanmadı)":"Ölçülen tarayıcı IP: "+measuredIp):ready?"Normal ağ":"Proxy hazır değil";}
+    void requestMeasurement(){
+        if(!ready||pending||measuring){Toast.makeText(activity,"Bağlantı hazır değil veya işlem sürüyor",Toast.LENGTH_SHORT).show();return;}
+        new AlertDialog.Builder(activity).setTitle("Tarayıcı IP kontrolü").setMessage("ipify hizmetine tarayıcı motorundan bir HTTPS isteği gönderilir. Hizmet çıkış IP adresinizi görebilir. Bu ölçüm tüm sekmelerin veya DNS/WebRTC trafiğinin aynı IP üzerinden geçtiğini kanıtlamaz.").setPositiveButton("Ölç",(d,n)->measure()).setNegativeButton("İptal",null).show();
+    }
+    private void measure(){
+        if(closed||!ready||pending||port==null)return;
+        try{
+            JSONObject m=new JSONObject();m.put("type","measure");m.put("revision",++revision);measurementId=revision;
+            measuring=true;measuredIp="";long id=measurementId;port.postMessage(m);changed.run();
+            handler.postDelayed(()->{if(!closed&&measuring&&measurementId==id){measuring=false;changed.run();Toast.makeText(activity,"IP ölçümünde zaman aşımı",Toast.LENGTH_SHORT).show();}},15000);
+        }catch(Exception e){measuring=false;changed.run();}
+    }
+    private void receiveMeasurement(JSONObject m){
+        measuring=false;String ip=m.optString("ip","");
+        if(ip.length()>45||!ip.matches("[0-9a-fA-F:.]+")||(!ip.contains(".")&&!ip.contains(":"))){changed.run();Toast.makeText(activity,"IP ölçümü başarısız",Toast.LENGTH_SHORT).show();return;}
+        measuredIp=ip;JSONArray old=history(),next=new JSONArray();
+        try{JSONObject entry=new JSONObject();entry.put("ip",ip);entry.put("time",System.currentTimeMillis());entry.put("proxySelected",applied);next.put(entry);
+            for(int i=0;i<old.length()&&next.length()<1000;i++)next.put(old.get(i));
+            prefs.edit().putString("measurements",next.toString()).apply();}catch(Exception ignored){}
+        changed.run();new AlertDialog.Builder(activity).setTitle("Ölçülen tarayıcı IP").setMessage(ip+"\n\nBu sonuç tek bir tarayıcı motoru isteğinin ölçümüdür. Ağ izolasyonu doğrulanmış değildir.").setPositiveButton("Tamam",null).show();
+    }
+    private JSONArray history(){try{return new JSONArray(prefs.getString("measurements","[]"));}catch(Exception e){return new JSONArray();}}
+    private void showHistory(){
+        JSONArray list=history();String[] rows=new String[list.length()];long now=System.currentTimeMillis();
+        for(int i=0;i<rows.length;i++){JSONObject e=list.optJSONObject(i);if(e==null){rows[i]="Geçersiz kayıt";continue;}
+            long time=e.optLong("time",0),remaining=Math.max(0,7L*86400000L-Math.max(0,now-time));
+            rows[i]=e.optString("ip")+" · "+new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(time))+" · "+(remaining==0?"7 gün doldu":((remaining+86399999L)/86400000L)+" gün kaldı");
+        }
+        new AlertDialog.Builder(activity).setTitle("IP ölçüm geçmişi (7 gün takip)").setItems(rows,null).setNeutralButton("Temizle",(d,n)->prefs.edit().remove("measurements").apply()).setNegativeButton("Kapat",null).show();
+    }
     private void send(){
         if(port==null||!ready)return;
+        measuring=false;measuredIp="";
         try{JSONObject m=new JSONObject(configuration.toString());m.put("revision",++revision);pending=true;lastError="";port.postMessage(m);}catch(Exception ex){applied=false;pending=false;lastError="Proxy ayarı gönderilemedi";}
         changed.run();
     }
-    void close(){closed=true;if(port!=null){try{port.disconnect();}catch(Exception ignored){}}if(extension!=null)extension.setMessageDelegate(null,"dre_proxy");}
+    void close(){closed=true;handler.removeCallbacksAndMessages(null);if(port!=null){try{port.disconnect();}catch(Exception ignored){}}if(extension!=null)extension.setMessageDelegate(null,"dre_proxy");}
     void menu(){
-        new AlertDialog.Builder(activity).setTitle("Proxy bağlantıları").setItems(new String[]{"Kayıtlı bağlantılar","Yeni bağlantı ekle / düzenle","Proxy devre dışı bırak"},(d,i)->{if(i==0)showSaved();else if(i==1)edit();else{configuration=new JSONObject();applied=false;send();}}).setNegativeButton("Kapat",null).show();
+        new AlertDialog.Builder(activity).setTitle("Proxy bağlantıları").setItems(new String[]{"Kayıtlı bağlantılar","Yeni bağlantı ekle / düzenle","Proxy devre dışı bırak","Tarayıcı IP ölç","IP ölçüm geçmişi"},(d,i)->{if(i==0)showSaved();else if(i==1)edit();else if(i==2){configuration=new JSONObject();applied=false;send();}else if(i==3)requestMeasurement();else showHistory();}).setNegativeButton("Kapat",null).show();
     }
     private JSONArray saved(){try{return new JSONArray(prefs.getString("profiles","[]"));}catch(Exception e){return new JSONArray();}}
     private void saveProfile(JSONObject c){JSONArray old=saved(),next=new JSONArray();for(int i=0;i<old.length();i++){JSONObject item=old.optJSONObject(i);if(item!=null&&!item.toString().equals(c.toString())&&next.length()<99)next.put(item);}next.put(c);prefs.edit().putString("profiles",next.toString()).apply();}
