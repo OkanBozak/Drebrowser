@@ -1,6 +1,7 @@
 "use strict";
 let current=null, retry=null, attempts=0;
-const listener=()=>current ? [current,null] : undefined;
+// Do not explicitly request direct fallback. This is not a kill switch.
+const listener=()=>current ? [current] : undefined;
 function clear(){
   current=null;
   if(browser.proxy.onRequest.hasListener(listener))browser.proxy.onRequest.removeListener(listener);
