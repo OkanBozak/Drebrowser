@@ -20,9 +20,9 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           "$SDKMANAGER" --version
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-35' 'build-tools;35.0.0'
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-37' 'build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v4
-        with: {gradle-version: '8.11.1'}
+        with: {gradle-version: '9.4.1'}
       - run: sh android/test-core.sh
       - run: gradle -p android :app:assembleDebug
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk DreBrowser-v1.0-rc1-debug.apk
