@@ -12,7 +12,8 @@ final class ProxyManager {
     private final Runnable changed;
     private WebExtension extension;
     private WebExtension.Port port;
-    private boolean ready,closed,applied;
+    private boolean ready,closed,applied,pending;
+    private String lastError="";
     private JSONObject configuration=new JSONObject();
     private long revision=0;
     ProxyManager(Activity activity,WebExtensionController controller,Runnable changed){
@@ -23,29 +24,37 @@ final class ProxyManager {
             if(closed)return;extension=ext;
             ext.setMessageDelegate(new WebExtension.MessageDelegate(){
                 @Override public void onConnect(WebExtension.Port p){
-                    if(closed)return;port=p;ready=false;applied=false;
+                    if(closed)return;port=p;ready=false;applied=false;pending=false;lastError="";
                     p.setDelegate(new WebExtension.PortDelegate(){
                         @Override public void onPortMessage(Object message,WebExtension.Port source){
                             if(closed||source!=port||!(message instanceof JSONObject))return;
                             JSONObject m=(JSONObject)message;
                             if("ready".equals(m.optString("type"))){ready=true;send();}
-                            else if("ack".equals(m.optString("type"))&&m.optLong("revision",-1)==revision){applied=m.optBoolean("active");changed.run();}
+                            else if("ack".equals(m.optString("type"))&&m.optLong("revision",-1)==revision){pending=false;applied=m.optBoolean("active");lastError=m.optString("error","");changed.run();}
                         }
-                        @Override public void onDisconnect(WebExtension.Port source){if(source==port){port=null;ready=false;applied=false;changed.run();}}
+                        @Override public void onDisconnect(WebExtension.Port source){if(source==port){port=null;ready=false;applied=false;pending=false;lastError="Bağlantı bileşeni kesildi";changed.run();}}
                     });
                     changed.run();
                 }
             },"dre_proxy");
         },error->{if(!closed){ready=false;changed.run();}});
     }
-    String status(){return applied?"Proxy seçildi (doğrulanmadı)":ready?"Normal ağ":"Proxy hazır değil";}
+    String status(){return !lastError.isEmpty()?lastError:pending?"Proxy ayarı bekleniyor":applied?"Proxy seçildi (doğrulanmadı)":ready?"Normal ağ":"Proxy hazır değil";}
     private void send(){
         if(port==null||!ready)return;
-        try{JSONObject m=new JSONObject(configuration.toString());m.put("revision",++revision);port.postMessage(m);}catch(Exception ex){applied=false;}
+        try{JSONObject m=new JSONObject(configuration.toString());m.put("revision",++revision);pending=true;lastError="";port.postMessage(m);}catch(Exception ex){applied=false;pending=false;lastError="Proxy ayarı gönderilemedi";}
         changed.run();
     }
-    void close(){closed=true;if(extension!=null)extension.setMessageDelegate(null,"dre_proxy");}
+    void close(){closed=true;if(port!=null){try{port.disconnect();}catch(Exception ignored){}}if(extension!=null)extension.setMessageDelegate(null,"dre_proxy");}
     void menu(){
+        new AlertDialog.Builder(activity).setTitle("Proxy bağlantıları").setItems(new String[]{"Kayıtlı bağlantılar","Yeni bağlantı ekle / düzenle","Proxy devre dışı bırak"},(d,i)->{if(i==0)showSaved();else if(i==1)edit();else{configuration=new JSONObject();applied=false;send();}}).setNegativeButton("Kapat",null).show();
+    }
+    private JSONArray saved(){try{return new JSONArray(prefs.getString("profiles","[]"));}catch(Exception e){return new JSONArray();}}
+    private void saveProfile(JSONObject c){JSONArray old=saved(),next=new JSONArray();for(int i=0;i<old.length();i++){JSONObject item=old.optJSONObject(i);if(item!=null&&!item.toString().equals(c.toString())&&next.length()<99)next.put(item);}next.put(c);prefs.edit().putString("profiles",next.toString()).apply();}
+    private void showSaved(){JSONArray list=saved();if(list.length()==0){Toast.makeText(activity,"Henüz bağlantı kaydı yok",Toast.LENGTH_SHORT).show();return;}String[] labels=new String[list.length()];for(int i=0;i<labels.length;i++){JSONObject c=list.optJSONObject(i);labels[i]=c==null?"Geçersiz kayıt":c.optString("type")+" · "+c.optString("host")+":"+c.optInt("port");}
+        new AlertDialog.Builder(activity).setTitle("Kayıtlı bağlantılar").setItems(labels,(d,i)->{JSONObject c=list.optJSONObject(i);if(c==null)return;new AlertDialog.Builder(activity).setTitle(labels[i]).setMessage("Bu bağlantı tüm sekmeler için geçerli olacaktır.").setPositiveButton("Bağlan",(x,y)->{if(!ready){Toast.makeText(activity,"Proxy hazır değil",Toast.LENGTH_SHORT).show();return;}configuration=c;applied=false;send();}).setNeutralButton("Sil",(x,y)->{list.remove(i);prefs.edit().putString("profiles",list.toString()).apply();}).setNegativeButton("İptal",null).show();}).setNegativeButton("Kapat",null).show();
+    }
+    private void edit(){
         if(!ready){Toast.makeText(activity,"Proxy bileşeni hazır değil",Toast.LENGTH_LONG).show();return;}
         LinearLayout box=new LinearLayout(activity);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(32,8,32,8);
         Spinner type=new Spinner(activity);type.setAdapter(new ArrayAdapter<String>(activity,android.R.layout.simple_spinner_dropdown_item,new String[]{"HTTP CONNECT","SOCKS5"}));type.setSelection(prefs.getInt("type",0));box.addView(type);
@@ -57,7 +66,7 @@ final class ProxyManager {
             try{
                 String h=host.getText().toString().trim();int p=Integer.parseInt(portNumber.getText().toString().trim());
                 if(h.length()>253||!h.matches("[A-Za-z0-9.-]+")||h.startsWith(".")||h.endsWith(".")||p<1||p>65535)throw new IllegalArgumentException();
-                JSONObject c=new JSONObject();c.put("host",h);c.put("port",p);c.put("type",type.getSelectedItemPosition()==0?"http":"socks");configuration=c;
+                JSONObject c=new JSONObject();c.put("host",h);c.put("port",p);c.put("type",type.getSelectedItemPosition()==0?"http":"socks");configuration=c;saveProfile(c);
                 prefs.edit().putString("host",h).putString("port",String.valueOf(p)).putInt("type",type.getSelectedItemPosition()).apply();
                 applied=false;send();dialog.dismiss();Toast.makeText(activity,"Proxy ayarı gönderildi. Yeni sekmede çıkış IP adresini kontrol edin.",Toast.LENGTH_LONG).show();
             }catch(Exception ex){host.setError("Geçerli sunucu ve port girin");}
